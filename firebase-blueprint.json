@@ -1,0 +1,354 @@
+{
+  "entities": {
+    "UserProfile": {
+      "title": "UserProfile",
+      "description": "Authenticated user profile and organization membership counter (max 10 organizations).",
+      "type": "object",
+      "properties": {
+        "userId": { "type": "string" },
+        "email": { "type": "string" },
+        "displayName": { "type": "string" },
+        "orgCount": { "type": "integer" },
+        "createdAt": { "type": "string", "format": "date-time" },
+        "updatedAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["userId", "email", "displayName", "orgCount", "createdAt", "updatedAt"]
+    },
+    "OrgMembership": {
+      "title": "OrgMembership",
+      "description": "User-scoped index of organizations the user belongs to.",
+      "type": "object",
+      "properties": {
+        "userId": { "type": "string" },
+        "orgId": { "type": "string" },
+        "orgName": { "type": "string" },
+        "orgCode": { "type": "string" },
+        "role": { "type": "string", "enum": ["KETUA", "BENDAHARA", "KEPALA_BIDANG", "ANGGOTA_BIDANG"] },
+        "createdAt": { "type": "string", "format": "date-time" },
+        "updatedAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["userId", "orgId", "orgName", "orgCode", "role", "createdAt", "updatedAt"]
+    },
+    "OrgInvite": {
+      "title": "OrgInvite",
+      "description": "Organization invitation by verified Google email.",
+      "type": "object",
+      "properties": {
+        "orgId": { "type": "string" },
+        "orgName": { "type": "string" },
+        "orgCode": { "type": "string" },
+        "inviteeEmail": { "type": "string" },
+        "role": { "type": "string", "enum": ["KETUA", "BENDAHARA", "KEPALA_BIDANG", "ANGGOTA_BIDANG"] },
+        "departmentId": { "type": "string" },
+        "status": { "type": "string", "enum": ["PENDING", "ACCEPTED", "REVOKED"] },
+        "createdBy": { "type": "string" },
+        "createdAt": { "type": "string", "format": "date-time" },
+        "updatedAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["orgId", "orgName", "orgCode", "inviteeEmail", "role", "departmentId", "status", "createdBy", "createdAt", "updatedAt"]
+    },
+    "Organization": {
+      "title": "Organization",
+      "description": "Isolated tenant organization with IDR accounting settings and sequence counters.",
+      "type": "object",
+      "properties": {
+        "name": { "type": "string" },
+        "code": { "type": "string" },
+        "description": { "type": "string" },
+        "currency": { "type": "string", "enum": ["IDR"] },
+        "createdBy": { "type": "string" },
+        "memberUids": { "type": "array" },
+        "autoBackupEnabled": { "type": "boolean" },
+        "defaultLanguage": { "type": "string", "enum": ["id", "en"] },
+        "nextRequestSeq": { "type": "integer" },
+        "nextTransactionSeq": { "type": "integer" },
+        "nextVoucherSeq": { "type": "integer" },
+        "createdAt": { "type": "string", "format": "date-time" },
+        "updatedAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["name", "code", "currency", "createdBy", "memberUids", "autoBackupEnabled", "defaultLanguage", "nextRequestSeq", "nextTransactionSeq", "nextVoucherSeq", "createdAt", "updatedAt"]
+    },
+    "OrgMember": {
+      "title": "OrgMember",
+      "description": "Role and department assignment for an organization user.",
+      "type": "object",
+      "properties": {
+        "orgId": { "type": "string" },
+        "userId": { "type": "string" },
+        "email": { "type": "string" },
+        "displayName": { "type": "string" },
+        "role": { "type": "string", "enum": ["KETUA", "BENDAHARA", "KEPALA_BIDANG", "ANGGOTA_BIDANG"] },
+        "departmentId": { "type": "string" },
+        "active": { "type": "boolean" },
+        "inviteId": { "type": "string" },
+        "memberUids": { "type": "array" },
+        "createdAt": { "type": "string", "format": "date-time" },
+        "updatedAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["orgId", "userId", "email", "displayName", "role", "departmentId", "active", "memberUids", "createdAt", "updatedAt"]
+    },
+    "Department": {
+      "title": "Department",
+      "description": "Organizational department (Bidang).",
+      "type": "object",
+      "properties": {
+        "orgId": { "type": "string" },
+        "name": { "type": "string" },
+        "code": { "type": "string" },
+        "headUid": { "type": "string" },
+        "description": { "type": "string" },
+        "active": { "type": "boolean" },
+        "memberUids": { "type": "array" },
+        "createdAt": { "type": "string", "format": "date-time" },
+        "updatedAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["orgId", "name", "code", "active", "memberUids", "createdAt", "updatedAt"]
+    },
+    "Project": {
+      "title": "Project",
+      "description": "Organization project with budget target and timeline.",
+      "type": "object",
+      "properties": {
+        "orgId": { "type": "string" },
+        "name": { "type": "string" },
+        "code": { "type": "string" },
+        "description": { "type": "string" },
+        "startDate": { "type": "string" },
+        "endDate": { "type": "string" },
+        "status": { "type": "string", "enum": ["ACTIVE", "COMPLETED", "ON_HOLD"] },
+        "totalBudget": { "type": "integer" },
+        "memberUids": { "type": "array" },
+        "createdAt": { "type": "string", "format": "date-time" },
+        "updatedAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["orgId", "name", "code", "startDate", "endDate", "status", "totalBudget", "memberUids", "createdAt", "updatedAt"]
+    },
+    "CashBankAccount": {
+      "title": "CashBankAccount",
+      "description": "Cash register or bank account in IDR.",
+      "type": "object",
+      "properties": {
+        "orgId": { "type": "string" },
+        "accountType": { "type": "string", "enum": ["CASH", "BANK"] },
+        "accountName": { "type": "string" },
+        "accountNumber": { "type": "string" },
+        "bankName": { "type": "string" },
+        "openingBalance": { "type": "integer" },
+        "currentBalance": { "type": "integer" },
+        "active": { "type": "boolean" },
+        "memberUids": { "type": "array" },
+        "createdAt": { "type": "string", "format": "date-time" },
+        "updatedAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["orgId", "accountType", "accountName", "openingBalance", "currentBalance", "active", "memberUids", "createdAt", "updatedAt"]
+    },
+    "Budget": {
+      "title": "Budget",
+      "description": "Allocated budget by project, department, and period.",
+      "type": "object",
+      "properties": {
+        "orgId": { "type": "string" },
+        "projectId": { "type": "string" },
+        "departmentId": { "type": "string" },
+        "period": { "type": "string" },
+        "allocatedAmount": { "type": "integer" },
+        "actualExpenseAmount": { "type": "integer" },
+        "committedAmount": { "type": "integer" },
+        "notes": { "type": "string" },
+        "memberUids": { "type": "array" },
+        "createdAt": { "type": "string", "format": "date-time" },
+        "updatedAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["orgId", "projectId", "departmentId", "period", "allocatedAmount", "actualExpenseAmount", "committedAmount", "memberUids", "createdAt", "updatedAt"]
+    },
+    "PaymentRequest": {
+      "title": "PaymentRequest",
+      "description": "Payment request following the 9-step verification, approval, and disbursement workflow.",
+      "type": "object",
+      "properties": {
+        "orgId": { "type": "string" },
+        "requestNumber": { "type": "string" },
+        "projectId": { "type": "string" },
+        "departmentId": { "type": "string" },
+        "requesterUid": { "type": "string" },
+        "requesterName": { "type": "string" },
+        "requesterRole": { "type": "string", "enum": ["KETUA", "BENDAHARA", "KEPALA_BIDANG", "ANGGOTA_BIDANG"] },
+        "payee": { "type": "string" },
+        "category": { "type": "string" },
+        "description": { "type": "string" },
+        "amount": { "type": "integer" },
+        "requestedPaymentDate": { "type": "string" },
+        "attachmentBase64": { "type": "string" },
+        "attachmentName": { "type": "string" },
+        "status": { "type": "string", "enum": ["DRAFT", "SUBMITTED_TO_TREASURER", "RETURNED_FOR_CORRECTION", "FORWARDED_TO_CHAIRPERSON", "APPROVED_AWAITING_PAYMENT", "REJECTED", "PAID"] },
+        "treasurerComment": { "type": "string" },
+        "chairpersonComment": { "type": "string" },
+        "reviewedByUid": { "type": "string" },
+        "approvedByUid": { "type": "string" },
+        "paidByUid": { "type": "string" },
+        "paidAccountId": { "type": "string" },
+        "paymentProofBase64": { "type": "string" },
+        "paymentProofName": { "type": "string" },
+        "voucherId": { "type": "string" },
+        "expenseTransactionId": { "type": "string" },
+        "revisionCount": { "type": "integer" },
+        "idempotencyKey": { "type": "string" },
+        "memberUids": { "type": "array" },
+        "createdAt": { "type": "string", "format": "date-time" },
+        "updatedAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["orgId", "requestNumber", "projectId", "departmentId", "requesterUid", "requesterName", "requesterRole", "payee", "category", "description", "amount", "requestedPaymentDate", "status", "revisionCount", "idempotencyKey", "memberUids", "createdAt", "updatedAt"]
+    },
+    "LedgerTransaction": {
+      "title": "LedgerTransaction",
+      "description": "Confirmed income, expense, or internal transfer entry in the Cash Book.",
+      "type": "object",
+      "properties": {
+        "orgId": { "type": "string" },
+        "transactionNumber": { "type": "string" },
+        "type": { "type": "string", "enum": ["INCOME", "EXPENSE", "INTERNAL_TRANSFER"] },
+        "accountId": { "type": "string" },
+        "destinationAccountId": { "type": "string" },
+        "amount": { "type": "integer" },
+        "category": { "type": "string" },
+        "projectId": { "type": "string" },
+        "departmentId": { "type": "string" },
+        "description": { "type": "string" },
+        "transactionDate": { "type": "string" },
+        "attachmentBase64": { "type": "string" },
+        "attachmentName": { "type": "string" },
+        "linkedRequestId": { "type": "string" },
+        "linkedVoucherId": { "type": "string" },
+        "createdByUid": { "type": "string" },
+        "idempotencyKey": { "type": "string" },
+        "confirmed": { "type": "boolean" },
+        "memberUids": { "type": "array" },
+        "createdAt": { "type": "string", "format": "date-time" },
+        "updatedAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["orgId", "transactionNumber", "type", "accountId", "amount", "category", "projectId", "departmentId", "description", "transactionDate", "createdByUid", "idempotencyKey", "confirmed", "memberUids", "createdAt", "updatedAt"]
+    },
+    "CashOutVoucher": {
+      "title": "CashOutVoucher",
+      "description": "Immutable cash-out voucher generated automatically upon Treasurer payment confirmation.",
+      "type": "object",
+      "properties": {
+        "orgId": { "type": "string" },
+        "voucherNumber": { "type": "string" },
+        "paymentRequestId": { "type": "string" },
+        "requestNumber": { "type": "string" },
+        "expenseTransactionId": { "type": "string" },
+        "accountId": { "type": "string" },
+        "accountName": { "type": "string" },
+        "payee": { "type": "string" },
+        "amount": { "type": "integer" },
+        "issuedByUid": { "type": "string" },
+        "approvedByUid": { "type": "string" },
+        "issuedDate": { "type": "string" },
+        "idempotencyKey": { "type": "string" },
+        "memberUids": { "type": "array" },
+        "createdAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["orgId", "voucherNumber", "paymentRequestId", "requestNumber", "expenseTransactionId", "accountId", "accountName", "payee", "amount", "issuedByUid", "approvedByUid", "issuedDate", "idempotencyKey", "memberUids", "createdAt"]
+    },
+    "AuditLog": {
+      "title": "AuditLog",
+      "description": "Immutable audit trail record for financial and governance actions.",
+      "type": "object",
+      "properties": {
+        "orgId": { "type": "string" },
+        "actorUid": { "type": "string" },
+        "actorName": { "type": "string" },
+        "actorRole": { "type": "string" },
+        "action": { "type": "string" },
+        "entityType": { "type": "string" },
+        "entityId": { "type": "string" },
+        "previousState": { "type": "string" },
+        "newState": { "type": "string" },
+        "summary": { "type": "string" },
+        "memberUids": { "type": "array" },
+        "createdAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["orgId", "actorUid", "actorName", "actorRole", "action", "entityType", "entityId", "previousState", "newState", "summary", "memberUids", "createdAt"]
+    },
+    "AppNotification": {
+      "title": "AppNotification",
+      "description": "In-app organization notification feed entry.",
+      "type": "object",
+      "properties": {
+        "orgId": { "type": "string" },
+        "titleId": { "type": "string" },
+        "titleEn": { "type": "string" },
+        "bodyId": { "type": "string" },
+        "bodyEn": { "type": "string" },
+        "targetRoles": { "type": "array" },
+        "targetUid": { "type": "string" },
+        "readByUids": { "type": "array" },
+        "relatedEntityId": { "type": "string" },
+        "moduleRoute": { "type": "string" },
+        "memberUids": { "type": "array" },
+        "createdAt": { "type": "string", "format": "date-time" },
+        "updatedAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["orgId", "titleId", "titleEn", "bodyId", "bodyEn", "targetRoles", "readByUids", "moduleRoute", "memberUids", "createdAt", "updatedAt"]
+    }
+  },
+  "firestore": {
+    "/users/{userId}": {
+      "schema": { "$ref": "#/entities/UserProfile" },
+      "description": "User profile and organization count."
+    },
+    "/users/{userId}/orgMemberships/{orgId}": {
+      "schema": { "$ref": "#/entities/OrgMembership" },
+      "description": "User's list of organization memberships."
+    },
+    "/orgInvites/{inviteId}": {
+      "schema": { "$ref": "#/entities/OrgInvite" },
+      "description": "Pending and processed organization invitations."
+    },
+    "/organizations/{orgId}": {
+      "schema": { "$ref": "#/entities/Organization" },
+      "description": "Organization root document."
+    },
+    "/organizations/{orgId}/members/{memberUid}": {
+      "schema": { "$ref": "#/entities/OrgMember" },
+      "description": "Organization members and roles."
+    },
+    "/organizations/{orgId}/departments/{departmentId}": {
+      "schema": { "$ref": "#/entities/Department" },
+      "description": "Organization departments."
+    },
+    "/organizations/{orgId}/projects/{projectId}": {
+      "schema": { "$ref": "#/entities/Project" },
+      "description": "Organization projects."
+    },
+    "/organizations/{orgId}/accounts/{accountId}": {
+      "schema": { "$ref": "#/entities/CashBankAccount" },
+      "description": "Cash and bank accounts."
+    },
+    "/organizations/{orgId}/budgets/{budgetId}": {
+      "schema": { "$ref": "#/entities/Budget" },
+      "description": "Organization budgets."
+    },
+    "/organizations/{orgId}/paymentRequests/{requestId}": {
+      "schema": { "$ref": "#/entities/PaymentRequest" },
+      "description": "Payment requests and approval state."
+    },
+    "/organizations/{orgId}/transactions/{transactionId}": {
+      "schema": { "$ref": "#/entities/LedgerTransaction" },
+      "description": "Income, expense, and internal transfer transactions."
+    },
+    "/organizations/{orgId}/vouchers/{voucherId}": {
+      "schema": { "$ref": "#/entities/CashOutVoucher" },
+      "description": "Immutable cash-out vouchers."
+    },
+    "/organizations/{orgId}/auditLogs/{logId}": {
+      "schema": { "$ref": "#/entities/AuditLog" },
+      "description": "Immutable audit trail logs."
+    },
+    "/organizations/{orgId}/notifications/{notificationId}": {
+      "schema": { "$ref": "#/entities/AppNotification" },
+      "description": "Organization notifications."
+    }
+  }
+}

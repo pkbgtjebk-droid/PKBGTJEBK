@@ -1,0 +1,753 @@
+rules_version = '2';
+service cloud.firestore {
+  match /databases/{database}/documents {
+
+    // Global safety net: default deny
+    match /{document=**} {
+      allow read, write: if false;
+    }
+
+    // --- GLOBAL PRIMITIVES ---
+    function isSignedIn() {
+      return request.auth != null;
+    }
+
+    function incoming() {
+      return request.resource.data;
+    }
+
+    function existing() {
+      return resource.data;
+    }
+
+    function isValidId(id) {
+      return id is string && id.size() >= 1 && id.size() <= 128 && id.matches('^[a-zA-Z0-9_\\-]+$');
+    }
+
+    function isValidRole(role) {
+      return role in ['KETUA', 'BENDAHARA', 'KEPALA_BIDANG', 'ANGGOTA_BIDANG'];
+    }
+
+    function isValidMemberUids(uids) {
+      return uids is list &&
+             uids.size() >= 1 &&
+             uids.size() <= 50 &&
+             uids[0] is string;
+    }
+
+    function memberPath(orgId, uid) {
+      return /databases/$(database)/documents/organizations/$(orgId)/members/$(uid);
+    }
+
+    function isOrgMember(orgId) {
+      return isSignedIn() &&
+             exists(memberPath(orgId, request.auth.uid)) &&
+             get(memberPath(orgId, request.auth.uid)).data.active == true;
+    }
+
+    function orgRole(orgId) {
+      return get(memberPath(orgId, request.auth.uid)).data.role;
+    }
+
+    function orgDept(orgId) {
+      return get(memberPath(orgId, request.auth.uid)).data.departmentId;
+    }
+
+    function isKetua(orgId) {
+      return isOrgMember(orgId) && orgRole(orgId) == 'KETUA';
+    }
+
+    function isBendahara(orgId) {
+      return isOrgMember(orgId) && orgRole(orgId) == 'BENDAHARA';
+    }
+
+    function isOrgAdmin(orgId) {
+      return isOrgMember(orgId) && (orgRole(orgId) == 'KETUA' || orgRole(orgId) == 'BENDAHARA');
+    }
+
+    function isKepalaBidang(orgId) {
+      return isOrgMember(orgId) && orgRole(orgId) == 'KEPALA_BIDANG';
+    }
+
+    // --- VALIDATION HELPERS ---
+    function isValidUserProfile(data) {
+      return data.userId is string && data.userId == request.auth.uid &&
+             data.email is string && data.email.size() >= 3 && data.email.size() <= 200 &&
+             data.displayName is string && data.displayName.size() >= 1 && data.displayName.size() <= 100 &&
+             data.orgCount is int && data.orgCount >= 0 && data.orgCount <= 10 &&
+             data.createdAt is timestamp && data.createdAt <= request.time &&
+             data.updatedAt is timestamp && data.updatedAt <= request.time;
+    }
+
+    function isValidOrgMembership(data) {
+      return data.userId is string && data.userId == request.auth.uid &&
+             data.orgId is string && isValidId(data.orgId) &&
+             data.orgName is string && data.orgName.size() >= 2 && data.orgName.size() <= 120 &&
+             data.orgCode is string && data.orgCode.size() >= 2 && data.orgCode.size() <= 20 &&
+             data.role is string && isValidRole(data.role) &&
+             data.createdAt is timestamp && data.createdAt <= request.time &&
+             data.updatedAt is timestamp && data.updatedAt <= request.time;
+    }
+
+    function isValidOrgInvite(data) {
+      return data.orgId is string && isValidId(data.orgId) &&
+             data.orgName is string && data.orgName.size() >= 2 && data.orgName.size() <= 120 &&
+             data.orgCode is string && data.orgCode.size() >= 2 && data.orgCode.size() <= 20 &&
+             data.inviteeEmail is string && data.inviteeEmail.size() >= 3 && data.inviteeEmail.size() <= 200 &&
+             data.role is string && isValidRole(data.role) &&
+             data.departmentId is string && data.departmentId.size() <= 128 &&
+             data.status in ['PENDING', 'ACCEPTED', 'REVOKED'] &&
+             data.createdBy is string && data.createdBy.size() >= 1 && data.createdBy.size() <= 128 &&
+             data.createdAt is timestamp && data.createdAt <= request.time &&
+             data.updatedAt is timestamp && data.updatedAt <= request.time;
+    }
+
+    function isValidOrganization(data) {
+      return data.name is string && data.name.size() >= 2 && data.name.size() <= 120 &&
+             data.code is string && data.code.size() >= 2 && data.code.size() <= 20 &&
+             (!('description' in data) || (data.description is string && data.description.size() <= 500)) &&
+             data.currency == 'IDR' &&
+             data.createdBy is string && isValidId(data.createdBy) &&
+             isValidMemberUids(data.memberUids) &&
+             data.autoBackupEnabled is bool &&
+             data.defaultLanguage in ['id', 'en'] &&
+             data.nextRequestSeq is int && data.nextRequestSeq >= 1 &&
+             data.nextTransactionSeq is int && data.nextTransactionSeq >= 1 &&
+             data.nextVoucherSeq is int && data.nextVoucherSeq >= 1 &&
+             data.createdAt is timestamp && data.createdAt <= request.time &&
+             data.updatedAt is timestamp && data.updatedAt <= request.time;
+    }
+
+    function isValidOrgMember(data, orgId) {
+      return data.orgId == orgId &&
+             data.userId is string && isValidId(data.userId) &&
+             data.email is string && data.email.size() >= 3 && data.email.size() <= 200 &&
+             data.displayName is string && data.displayName.size() >= 1 && data.displayName.size() <= 100 &&
+             data.role is string && isValidRole(data.role) &&
+             data.departmentId is string && data.departmentId.size() <= 128 &&
+             data.active is bool &&
+             (!('inviteId' in data) || (data.inviteId is string && isValidId(data.inviteId))) &&
+             isValidMemberUids(data.memberUids) &&
+             data.createdAt is timestamp && data.createdAt <= request.time &&
+             data.updatedAt is timestamp && data.updatedAt <= request.time;
+    }
+
+    function isValidDepartment(data, orgId) {
+      return data.orgId == orgId &&
+             data.name is string && data.name.size() >= 2 && data.name.size() <= 100 &&
+             data.code is string && data.code.size() >= 2 && data.code.size() <= 20 &&
+             (!('headUid' in data) || (data.headUid is string && data.headUid.size() <= 128)) &&
+             (!('description' in data) || (data.description is string && data.description.size() <= 400)) &&
+             data.active is bool &&
+             isValidMemberUids(data.memberUids) &&
+             data.createdAt is timestamp && data.createdAt <= request.time &&
+             data.updatedAt is timestamp && data.updatedAt <= request.time;
+    }
+
+    function isValidProject(data, orgId) {
+      return data.orgId == orgId &&
+             data.name is string && data.name.size() >= 2 && data.name.size() <= 120 &&
+             data.code is string && data.code.size() >= 2 && data.code.size() <= 20 &&
+             (!('description' in data) || (data.description is string && data.description.size() <= 500)) &&
+             data.startDate is string && data.startDate.size() >= 8 && data.startDate.size() <= 20 &&
+             data.endDate is string && data.endDate.size() >= 8 && data.endDate.size() <= 20 &&
+             data.status in ['ACTIVE', 'COMPLETED', 'ON_HOLD'] &&
+             data.totalBudget is int && data.totalBudget >= 0 &&
+             isValidMemberUids(data.memberUids) &&
+             data.createdAt is timestamp && data.createdAt <= request.time &&
+             data.updatedAt is timestamp && data.updatedAt <= request.time;
+    }
+
+    function isValidAccount(data, orgId) {
+      return data.orgId == orgId &&
+             data.accountType in ['CASH', 'BANK'] &&
+             data.accountName is string && data.accountName.size() >= 2 && data.accountName.size() <= 100 &&
+             (!('accountNumber' in data) || (data.accountNumber is string && data.accountNumber.size() <= 60)) &&
+             (!('bankName' in data) || (data.bankName is string && data.bankName.size() <= 80)) &&
+             data.openingBalance is int && data.openingBalance >= 0 &&
+             data.currentBalance is int && data.currentBalance >= 0 &&
+             data.active is bool &&
+             isValidMemberUids(data.memberUids) &&
+             data.createdAt is timestamp && data.createdAt <= request.time &&
+             data.updatedAt is timestamp && data.updatedAt <= request.time;
+    }
+
+    function isValidBudget(data, orgId) {
+      return data.orgId == orgId &&
+             data.projectId is string && isValidId(data.projectId) &&
+             data.departmentId is string && isValidId(data.departmentId) &&
+             (!('programName' in data) || (data.programName is string && data.programName.size() <= 120)) &&
+             data.period is string && data.period.size() >= 4 && data.period.size() <= 30 &&
+             (!('startDate' in data) || (data.startDate is string && data.startDate.size() <= 20)) &&
+             (!('endDate' in data) || (data.endDate is string && data.endDate.size() <= 20)) &&
+             data.allocatedAmount is int && data.allocatedAmount >= 0 &&
+             data.actualExpenseAmount is int && data.actualExpenseAmount >= 0 &&
+             data.committedAmount is int && data.committedAmount >= 0 &&
+             (!('notes' in data) || (data.notes is string && data.notes.size() <= 300)) &&
+             isValidMemberUids(data.memberUids) &&
+             data.createdAt is timestamp && data.createdAt <= request.time &&
+             data.updatedAt is timestamp && data.updatedAt <= request.time;
+    }
+
+    function canPaymentAction(data, prev, role, changed) {
+      return (
+        (prev.requesterUid == request.auth.uid &&
+         prev.status in ['DRAFT', 'RETURNED_FOR_CORRECTION'] &&
+         data.status in ['DRAFT', 'SUBMITTED_TO_TREASURER'] &&
+         changed.hasOnly(['projectId', 'departmentId', 'payee', 'category', 'description', 'amount', 'requestedPaymentDate', 'attachmentBase64', 'attachmentName', 'status', 'revisionCount', 'updatedAt'])) ||
+        (role == 'BENDAHARA' &&
+         request.auth.uid != prev.requesterUid &&
+         prev.status == 'SUBMITTED_TO_TREASURER' &&
+         data.status in ['FORWARDED_TO_CHAIRPERSON', 'RETURNED_FOR_CORRECTION'] &&
+         data.amount == prev.amount &&
+         changed.hasOnly(['status', 'treasurerComment', 'reviewedByUid', 'updatedAt'])) ||
+        (role == 'KETUA' &&
+         request.auth.uid != prev.requesterUid &&
+         prev.status == 'FORWARDED_TO_CHAIRPERSON' &&
+         data.status in ['APPROVED_AWAITING_PAYMENT', 'REJECTED'] &&
+         data.amount == prev.amount &&
+         data.approvedByUid == request.auth.uid &&
+         changed.hasOnly(['status', 'chairpersonComment', 'approvedByUid', 'updatedAt'])) ||
+        (role == 'BENDAHARA' &&
+         prev.status == 'APPROVED_AWAITING_PAYMENT' &&
+         data.status == 'PAID' &&
+         data.amount == prev.amount &&
+         data.paidByUid == request.auth.uid &&
+         data.paidAccountId is string &&
+         data.voucherId is string &&
+         data.expenseTransactionId is string &&
+         changed.hasOnly(['status', 'paidByUid', 'paidAccountId', 'paymentProofBase64', 'paymentProofName', 'voucherId', 'expenseTransactionId', 'updatedAt'])) ||
+        changed.hasOnly(['memberUids', 'updatedAt'])
+      );
+    }
+
+    function canTransitionPaymentRequest(orgId) {
+      return isOrgMember(orgId) &&
+             canPaymentAction(
+               request.resource.data,
+               resource.data,
+               orgRole(orgId),
+               request.resource.data.diff(resource.data).affectedKeys()
+             );
+    }
+
+    function isValidPaymentRequest(data, orgId) {
+      return data.orgId == orgId &&
+             data.requestNumber is string && data.requestNumber.size() <= 40 &&
+             data.projectId is string && data.projectId.size() <= 128 &&
+             data.departmentId is string && data.departmentId.size() <= 128 &&
+             data.requesterUid is string && data.requesterUid.size() <= 128 &&
+             data.requesterName is string && data.requesterName.size() <= 100 &&
+             data.requesterRole in ['KETUA', 'BENDAHARA', 'KEPALA_BIDANG', 'ANGGOTA_BIDANG'] &&
+             data.payee is string && data.payee.size() >= 2 && data.payee.size() <= 120 &&
+             data.category is string && data.category.size() >= 2 && data.category.size() <= 60 &&
+             data.description is string && data.description.size() >= 2 && data.description.size() <= 500 &&
+             data.amount is int && data.amount > 0 &&
+             data.requestedPaymentDate is string && data.requestedPaymentDate.size() <= 20 &&
+             data.status in ['DRAFT', 'SUBMITTED_TO_TREASURER', 'RETURNED_FOR_CORRECTION', 'FORWARDED_TO_CHAIRPERSON', 'APPROVED_AWAITING_PAYMENT', 'REJECTED', 'PAID'] &&
+             (!('attachmentBase64' in data) || (data.attachmentBase64 is string && data.attachmentBase64.size() <= 250000)) &&
+             (!('paymentProofBase64' in data) || (data.paymentProofBase64 is string && data.paymentProofBase64.size() <= 250000)) &&
+             (!('treasurerComment' in data) || (data.treasurerComment is string && data.treasurerComment.size() <= 500)) &&
+             (!('chairpersonComment' in data) || (data.chairpersonComment is string && data.chairpersonComment.size() <= 500)) &&
+             data.revisionCount is int && data.revisionCount >= 0 &&
+             data.idempotencyKey is string && data.idempotencyKey.size() >= 8 && data.idempotencyKey.size() <= 128 &&
+             isValidMemberUids(data.memberUids) &&
+             data.createdAt is timestamp && data.createdAt <= request.time &&
+             data.updatedAt is timestamp && data.updatedAt <= request.time;
+    }
+
+    function isValidTransaction(data, orgId) {
+      return data.orgId == orgId &&
+             data.transactionNumber is string && data.transactionNumber.size() >= 4 && data.transactionNumber.size() <= 40 &&
+             data.type in ['INCOME', 'EXPENSE', 'INTERNAL_TRANSFER'] &&
+             data.accountId is string && isValidId(data.accountId) &&
+             (!('destinationAccountId' in data) || (data.destinationAccountId is string && data.destinationAccountId.size() <= 128)) &&
+             data.amount is int && data.amount > 0 &&
+             data.category is string && data.category.size() >= 2 && data.category.size() <= 60 &&
+             data.projectId is string && data.projectId.size() <= 128 &&
+             data.departmentId is string && data.departmentId.size() <= 128 &&
+             data.description is string && data.description.size() >= 2 && data.description.size() <= 500 &&
+             data.transactionDate is string && data.transactionDate.size() >= 8 && data.transactionDate.size() <= 20 &&
+             (!('attachmentBase64' in data) || (data.attachmentBase64 is string && data.attachmentBase64.size() <= 250000)) &&
+             (!('attachmentName' in data) || (data.attachmentName is string && data.attachmentName.size() <= 120)) &&
+             (!('linkedRequestId' in data) || (data.linkedRequestId is string && data.linkedRequestId.size() <= 128)) &&
+             (!('linkedVoucherId' in data) || (data.linkedVoucherId is string && data.linkedVoucherId.size() <= 128)) &&
+             data.createdByUid is string && isValidId(data.createdByUid) &&
+             data.idempotencyKey is string && data.idempotencyKey.size() >= 8 && data.idempotencyKey.size() <= 128 &&
+             data.confirmed is bool &&
+             isValidMemberUids(data.memberUids) &&
+             data.createdAt is timestamp && data.createdAt <= request.time &&
+             data.updatedAt is timestamp && data.updatedAt <= request.time;
+    }
+
+    function isValidVoucher(data, orgId) {
+      return data.orgId == orgId &&
+             data.voucherNumber is string && data.voucherNumber.size() >= 4 && data.voucherNumber.size() <= 40 &&
+             data.paymentRequestId is string && isValidId(data.paymentRequestId) &&
+             data.requestNumber is string && data.requestNumber.size() >= 4 && data.requestNumber.size() <= 40 &&
+             data.expenseTransactionId is string && isValidId(data.expenseTransactionId) &&
+             data.accountId is string && isValidId(data.accountId) &&
+             data.accountName is string && data.accountName.size() >= 1 && data.accountName.size() <= 100 &&
+             data.payee is string && data.payee.size() >= 2 && data.payee.size() <= 120 &&
+             data.amount is int && data.amount > 0 &&
+             data.issuedByUid is string && isValidId(data.issuedByUid) &&
+             data.approvedByUid is string && isValidId(data.approvedByUid) &&
+             data.issuedDate is string && data.issuedDate.size() >= 8 && data.issuedDate.size() <= 20 &&
+             data.idempotencyKey is string && data.idempotencyKey.size() >= 8 && data.idempotencyKey.size() <= 128 &&
+             isValidMemberUids(data.memberUids) &&
+             data.createdAt is timestamp && data.createdAt <= request.time;
+    }
+
+    function isValidAuditLog(data, orgId) {
+      return data.orgId == orgId &&
+             data.actorUid is string && isValidId(data.actorUid) &&
+             data.actorName is string && data.actorName.size() >= 1 && data.actorName.size() <= 100 &&
+             data.actorRole is string && isValidRole(data.actorRole) &&
+             data.action is string && data.action.size() >= 2 && data.action.size() <= 60 &&
+             data.entityType is string && data.entityType.size() >= 2 && data.entityType.size() <= 40 &&
+             data.entityId is string && data.entityId.size() >= 1 && data.entityId.size() <= 128 &&
+             data.previousState is string && data.previousState.size() <= 80 &&
+             data.newState is string && data.newState.size() <= 80 &&
+             data.summary is string && data.summary.size() >= 2 && data.summary.size() <= 500 &&
+             isValidMemberUids(data.memberUids) &&
+             data.createdAt is timestamp && data.createdAt <= request.time;
+    }
+
+    function isValidNotification(data, orgId) {
+      return data.orgId == orgId &&
+             data.titleId is string && data.titleId.size() >= 1 && data.titleId.size() <= 120 &&
+             data.titleEn is string && data.titleEn.size() >= 1 && data.titleEn.size() <= 120 &&
+             data.bodyId is string && data.bodyId.size() >= 1 && data.bodyId.size() <= 400 &&
+             data.bodyEn is string && data.bodyEn.size() >= 1 && data.bodyEn.size() <= 400 &&
+             data.targetRoles is list && data.targetRoles.size() <= 4 &&
+             (!('targetUid' in data) || (data.targetUid is string && data.targetUid.size() <= 128)) &&
+             data.readByUids is list && data.readByUids.size() <= 50 &&
+             (!('relatedEntityId' in data) || (data.relatedEntityId is string && data.relatedEntityId.size() <= 128)) &&
+             data.moduleRoute is string && data.moduleRoute.size() >= 1 && data.moduleRoute.size() <= 60 &&
+             isValidMemberUids(data.memberUids) &&
+             data.createdAt is timestamp && data.createdAt <= request.time &&
+             data.updatedAt is timestamp && data.updatedAt <= request.time;
+    }
+
+    // --- USER PROFILES & ORG MEMBERSHIPS (MAX 10 ORGS PER ACCOUNT) ---
+    match /users/{userId} {
+      allow get: if isSignedIn() && isValidId(userId) && request.auth.uid == userId;
+      allow list: if false;
+
+      allow create: if isSignedIn() &&
+                       isValidId(userId) &&
+                       request.auth.uid == userId &&
+                       incoming().keys().hasAll(['userId', 'email', 'displayName', 'orgCount', 'createdAt', 'updatedAt']) &&
+                       incoming().keys().hasOnly(['userId', 'email', 'displayName', 'orgCount', 'createdAt', 'updatedAt']) &&
+                       isValidUserProfile(incoming());
+
+      allow update: if isSignedIn() &&
+                       isValidId(userId) &&
+                       request.auth.uid == userId &&
+                       isValidUserProfile(incoming()) &&
+                       incoming().userId == existing().userId &&
+                       incoming().createdAt == existing().createdAt &&
+                       incoming().diff(existing()).affectedKeys().hasOnly(['email', 'displayName', 'orgCount', 'updatedAt']);
+
+      allow delete: if false;
+
+      match /orgMemberships/{orgId} {
+        allow list: if isSignedIn() && request.auth.uid == userId;
+        allow get: if isSignedIn() && isValidId(orgId) && request.auth.uid == userId;
+
+        allow create: if isSignedIn() &&
+                         isValidId(orgId) &&
+                         request.auth.uid == userId &&
+                         incoming().keys().hasAll(['userId', 'orgId', 'orgName', 'orgCode', 'role', 'createdAt', 'updatedAt']) &&
+                         incoming().keys().hasOnly(['userId', 'orgId', 'orgName', 'orgCode', 'role', 'createdAt', 'updatedAt']) &&
+                         incoming().orgId == orgId &&
+                         isValidOrgMembership(incoming()) &&
+                         existsAfter(/databases/$(database)/documents/organizations/$(orgId));
+
+        allow update: if isSignedIn() &&
+                         isValidId(orgId) &&
+                         request.auth.uid == userId &&
+                         isValidOrgMembership(incoming()) &&
+                         incoming().userId == existing().userId &&
+                         incoming().orgId == existing().orgId &&
+                         incoming().createdAt == existing().createdAt &&
+                         incoming().diff(existing()).affectedKeys().hasOnly(['orgName', 'orgCode', 'role', 'updatedAt']);
+
+        allow delete: if isSignedIn() && isValidId(orgId) && request.auth.uid == userId;
+      }
+    }
+
+    // --- ORGANIZATION INVITATIONS ---
+    match /orgInvites/{inviteId} {
+      allow list: if isSignedIn() && (
+        resource.data.createdBy == request.auth.uid ||
+        (request.auth.token.email_verified == true && resource.data.inviteeEmail == request.auth.token.email)
+      );
+
+      allow get: if isSignedIn() && isValidId(inviteId) && (
+        existing().createdBy == request.auth.uid ||
+        (request.auth.token.email_verified == true && existing().inviteeEmail == request.auth.token.email) ||
+        isOrgAdmin(existing().orgId)
+      );
+
+      allow create: if isSignedIn() &&
+                       isValidId(inviteId) &&
+                       incoming().keys().hasAll(['orgId', 'orgName', 'orgCode', 'inviteeEmail', 'role', 'departmentId', 'status', 'createdBy', 'createdAt', 'updatedAt']) &&
+                       incoming().keys().hasOnly(['orgId', 'orgName', 'orgCode', 'inviteeEmail', 'role', 'departmentId', 'status', 'createdBy', 'createdAt', 'updatedAt']) &&
+                       isValidOrgInvite(incoming()) &&
+                       incoming().createdBy == request.auth.uid &&
+                       incoming().status == 'PENDING' &&
+                       isOrgAdmin(incoming().orgId);
+
+      allow update: if isSignedIn() &&
+                       isValidId(inviteId) &&
+                       isValidOrgInvite(incoming()) &&
+                       incoming().orgId == existing().orgId &&
+                       incoming().inviteeEmail == existing().inviteeEmail &&
+                       incoming().createdBy == existing().createdBy &&
+                       incoming().createdAt == existing().createdAt &&
+                       (
+                         (existing().status == 'PENDING' &&
+                          incoming().status == 'ACCEPTED' &&
+                          request.auth.token.email_verified == true &&
+                          existing().inviteeEmail == request.auth.token.email &&
+                          incoming().diff(existing()).affectedKeys().hasOnly(['status', 'updatedAt'])) ||
+                         (existing().status == 'PENDING' &&
+                          incoming().status == 'REVOKED' &&
+                          isOrgAdmin(existing().orgId) &&
+                          incoming().diff(existing()).affectedKeys().hasOnly(['status', 'updatedAt']))
+                       );
+
+      allow delete: if isSignedIn() && isValidId(inviteId) && (
+        existing().createdBy == request.auth.uid ||
+        isOrgAdmin(existing().orgId)
+      );
+    }
+
+    // --- ORGANIZATIONS & TENANT-ISOLATED SUBCOLLECTIONS ---
+    match /organizations/{orgId} {
+      allow list: if isSignedIn() && request.auth.uid in resource.data.memberUids;
+      allow get: if isValidId(orgId) && isOrgMember(orgId);
+
+      allow create: if isSignedIn() &&
+                       isValidId(orgId) &&
+                       incoming().keys().hasAll(['name', 'code', 'currency', 'createdBy', 'memberUids', 'autoBackupEnabled', 'defaultLanguage', 'nextRequestSeq', 'nextTransactionSeq', 'nextVoucherSeq', 'createdAt', 'updatedAt']) &&
+                       incoming().keys().hasOnly(['name', 'code', 'description', 'currency', 'createdBy', 'memberUids', 'autoBackupEnabled', 'defaultLanguage', 'nextRequestSeq', 'nextTransactionSeq', 'nextVoucherSeq', 'createdAt', 'updatedAt']) &&
+                       isValidOrganization(incoming()) &&
+                       incoming().createdBy == request.auth.uid &&
+                       request.auth.uid in incoming().memberUids &&
+                       incoming().memberUids.size() == 1 &&
+                       exists(/databases/$(database)/documents/users/$(request.auth.uid)) &&
+                       get(/databases/$(database)/documents/users/$(request.auth.uid)).data.orgCount < 10;
+
+      allow update: if isValidId(orgId) &&
+                       isValidOrganization(incoming()) &&
+                       incoming().createdBy == existing().createdBy &&
+                       incoming().currency == existing().currency &&
+                       incoming().createdAt == existing().createdAt &&
+                       (
+                         (isOrgAdmin(orgId) &&
+                          incoming().diff(existing()).affectedKeys().hasOnly(['name', 'code', 'description', 'autoBackupEnabled', 'defaultLanguage', 'memberUids', 'updatedAt'])) ||
+                         (isOrgMember(orgId) &&
+                          incoming().diff(existing()).affectedKeys().hasOnly(['nextRequestSeq', 'nextTransactionSeq', 'nextVoucherSeq', 'updatedAt'])) ||
+                         // Invited user adding self to memberUids upon accepting invite
+                         (isSignedIn() &&
+                          incoming().diff(existing()).affectedKeys().hasOnly(['memberUids', 'updatedAt']) &&
+                          request.auth.uid in incoming().memberUids &&
+                          incoming().memberUids.hasAll(existing().memberUids) &&
+                          existsAfter(memberPath(orgId, request.auth.uid)))
+                       );
+
+      allow delete: if false;
+
+      // --- MEMBERS ---
+      match /members/{memberUid} {
+        allow list: if isSignedIn() && request.auth.uid in resource.data.memberUids;
+        allow get: if isValidId(memberUid) && isOrgMember(orgId);
+
+        allow create: if isSignedIn() &&
+                         isValidId(memberUid) &&
+                         incoming().keys().hasAll(['orgId', 'userId', 'email', 'displayName', 'role', 'departmentId', 'active', 'memberUids', 'createdAt', 'updatedAt']) &&
+                         incoming().keys().hasOnly(['orgId', 'userId', 'email', 'displayName', 'role', 'departmentId', 'active', 'inviteId', 'memberUids', 'createdAt', 'updatedAt']) &&
+                         incoming().userId == memberUid &&
+                         isValidOrgMember(incoming(), orgId) &&
+                         (
+                           // Case 1: Org creator creating initial membership in same batch
+                           (memberUid == request.auth.uid &&
+                            getAfter(/databases/$(database)/documents/organizations/$(orgId)).data.createdBy == request.auth.uid &&
+                            incoming().role in ['KETUA', 'BENDAHARA']) ||
+                           // Case 2: Invited user accepting verified invite
+                           (memberUid == request.auth.uid &&
+                            'inviteId' in incoming() &&
+                            get(/databases/$(database)/documents/orgInvites/$(incoming().inviteId)).data.orgId == orgId &&
+                            get(/databases/$(database)/documents/orgInvites/$(incoming().inviteId)).data.status == 'PENDING' &&
+                            request.auth.token.email_verified == true &&
+                            get(/databases/$(database)/documents/orgInvites/$(incoming().inviteId)).data.inviteeEmail == request.auth.token.email &&
+                            incoming().role == get(/databases/$(database)/documents/orgInvites/$(incoming().inviteId)).data.role) ||
+                           // Case 3: Ketua/Bendahara registering member profile
+                           isOrgAdmin(orgId)
+                         );
+
+        allow update: if isValidId(memberUid) &&
+                         isValidOrgMember(incoming(), orgId) &&
+                         incoming().orgId == existing().orgId &&
+                         incoming().userId == existing().userId &&
+                         incoming().createdAt == existing().createdAt &&
+                         (
+                           (isOrgAdmin(orgId) &&
+                            incoming().diff(existing()).affectedKeys().hasOnly(['role', 'departmentId', 'active', 'displayName', 'memberUids', 'updatedAt'])) ||
+                           (isOrgMember(orgId) &&
+                            incoming().diff(existing()).affectedKeys().hasOnly(['memberUids', 'updatedAt']))
+                         );
+
+        allow delete: if isValidId(memberUid) && isOrgAdmin(orgId) && memberUid != request.auth.uid;
+      }
+
+      // --- DEPARTMENTS ---
+      match /departments/{departmentId} {
+        allow list: if isSignedIn() && request.auth.uid in resource.data.memberUids;
+        allow get: if isValidId(departmentId) && isOrgMember(orgId);
+
+        allow create: if isValidId(departmentId) &&
+                         isOrgAdmin(orgId) &&
+                         incoming().keys().hasAll(['orgId', 'name', 'code', 'active', 'memberUids', 'createdAt', 'updatedAt']) &&
+                         incoming().keys().hasOnly(['orgId', 'name', 'code', 'headUid', 'description', 'active', 'memberUids', 'createdAt', 'updatedAt']) &&
+                         isValidDepartment(incoming(), orgId);
+
+        allow update: if isValidId(departmentId) &&
+                         isValidDepartment(incoming(), orgId) &&
+                         incoming().orgId == existing().orgId &&
+                         incoming().createdAt == existing().createdAt &&
+                         (
+                           (isOrgAdmin(orgId) &&
+                            incoming().diff(existing()).affectedKeys().hasOnly(['name', 'code', 'headUid', 'description', 'active', 'memberUids', 'updatedAt'])) ||
+                           (isOrgMember(orgId) &&
+                            incoming().diff(existing()).affectedKeys().hasOnly(['memberUids', 'updatedAt']))
+                         );
+
+        allow delete: if isValidId(departmentId) && isOrgAdmin(orgId);
+      }
+
+      // --- PROJECTS ---
+      match /projects/{projectId} {
+        allow list: if isSignedIn() && request.auth.uid in resource.data.memberUids;
+        allow get: if isValidId(projectId) && isOrgMember(orgId);
+
+        allow create: if isValidId(projectId) &&
+                         isOrgAdmin(orgId) &&
+                         incoming().keys().hasAll(['orgId', 'name', 'code', 'startDate', 'endDate', 'status', 'totalBudget', 'memberUids', 'createdAt', 'updatedAt']) &&
+                         incoming().keys().hasOnly(['orgId', 'name', 'code', 'description', 'startDate', 'endDate', 'status', 'totalBudget', 'memberUids', 'createdAt', 'updatedAt']) &&
+                         isValidProject(incoming(), orgId);
+
+        allow update: if isValidId(projectId) &&
+                         isValidProject(incoming(), orgId) &&
+                         incoming().orgId == existing().orgId &&
+                         incoming().createdAt == existing().createdAt &&
+                         (
+                           (isOrgAdmin(orgId) &&
+                            incoming().diff(existing()).affectedKeys().hasOnly(['name', 'code', 'description', 'startDate', 'endDate', 'status', 'totalBudget', 'memberUids', 'updatedAt'])) ||
+                           (isOrgMember(orgId) &&
+                            incoming().diff(existing()).affectedKeys().hasOnly(['memberUids', 'updatedAt']))
+                         );
+
+        allow delete: if isValidId(projectId) && isOrgAdmin(orgId);
+      }
+
+      // --- CASH & BANK ACCOUNTS ---
+      match /accounts/{accountId} {
+        allow list: if isSignedIn() && request.auth.uid in resource.data.memberUids;
+        allow get: if isValidId(accountId) && isOrgMember(orgId);
+
+        allow create: if isValidId(accountId) &&
+                         isBendahara(orgId) &&
+                         incoming().keys().hasAll(['orgId', 'accountType', 'accountName', 'openingBalance', 'currentBalance', 'active', 'memberUids', 'createdAt', 'updatedAt']) &&
+                         incoming().keys().hasOnly(['orgId', 'accountType', 'accountName', 'accountNumber', 'bankName', 'openingBalance', 'currentBalance', 'active', 'memberUids', 'createdAt', 'updatedAt']) &&
+                         isValidAccount(incoming(), orgId);
+
+        allow update: if isValidId(accountId) &&
+                         isValidAccount(incoming(), orgId) &&
+                         incoming().orgId == existing().orgId &&
+                         incoming().openingBalance == existing().openingBalance &&
+                         incoming().createdAt == existing().createdAt &&
+                         (
+                           (isBendahara(orgId) &&
+                            incoming().diff(existing()).affectedKeys().hasOnly(['accountType', 'accountName', 'accountNumber', 'bankName', 'currentBalance', 'active', 'memberUids', 'updatedAt'])) ||
+                           (isOrgMember(orgId) &&
+                            incoming().diff(existing()).affectedKeys().hasOnly(['memberUids', 'updatedAt']))
+                         );
+
+        allow delete: if false;
+      }
+
+      // --- BUDGETS ---
+      match /budgets/{budgetId} {
+        allow list: if isSignedIn() && request.auth.uid in resource.data.memberUids;
+        allow get: if isValidId(budgetId) && isOrgMember(orgId);
+
+        allow create: if isValidId(budgetId) &&
+                         isOrgAdmin(orgId) &&
+                         incoming().keys().hasAll(['orgId', 'projectId', 'departmentId', 'period', 'allocatedAmount', 'actualExpenseAmount', 'committedAmount', 'memberUids', 'createdAt', 'updatedAt']) &&
+                         incoming().keys().hasOnly(['orgId', 'projectId', 'departmentId', 'programName', 'period', 'startDate', 'endDate', 'allocatedAmount', 'actualExpenseAmount', 'committedAmount', 'notes', 'memberUids', 'createdAt', 'updatedAt']) &&
+                         isValidBudget(incoming(), orgId) &&
+                         exists(/databases/$(database)/documents/organizations/$(orgId)/projects/$(incoming().projectId)) &&
+                         exists(/databases/$(database)/documents/organizations/$(orgId)/departments/$(incoming().departmentId));
+
+        allow update: if isValidId(budgetId) &&
+                         isValidBudget(incoming(), orgId) &&
+                         incoming().orgId == existing().orgId &&
+                         incoming().projectId == existing().projectId &&
+                         incoming().departmentId == existing().departmentId &&
+                         incoming().createdAt == existing().createdAt &&
+                         (
+                           // Admin updates allocation/program/dates/notes
+                           (isOrgAdmin(orgId) &&
+                            incoming().diff(existing()).affectedKeys().hasOnly(['programName', 'period', 'startDate', 'endDate', 'allocatedAmount', 'notes', 'memberUids', 'updatedAt'])) ||
+                           // Ketua commits budget when approving request (no balance change!)
+                           (isKetua(orgId) &&
+                            incoming().diff(existing()).affectedKeys().hasOnly(['committedAmount', 'updatedAt'])) ||
+                           // Bendahara moves commitment to actual upon payment confirmation
+                           (isBendahara(orgId) &&
+                            incoming().diff(existing()).affectedKeys().hasOnly(['actualExpenseAmount', 'committedAmount', 'updatedAt'])) ||
+                           (isOrgMember(orgId) &&
+                            incoming().diff(existing()).affectedKeys().hasOnly(['memberUids', 'updatedAt']))
+                         );
+
+        allow delete: if false;
+      }
+
+      // --- PAYMENT REQUESTS (9-STEP WORKFLOW & STRICT FINANCIAL CONTROLS) ---
+      match /paymentRequests/{requestId} {
+        allow list: if isSignedIn() && request.auth.uid in resource.data.memberUids;
+
+        allow get: if isValidId(requestId) && isOrgMember(orgId) && (
+          isOrgAdmin(orgId) ||
+          existing().requesterUid == request.auth.uid ||
+          (isKepalaBidang(orgId) && existing().departmentId == orgDept(orgId))
+        );
+
+        allow create: if isValidId(requestId) &&
+                         isOrgMember(orgId) &&
+                         incoming().keys().hasAll(['orgId', 'requestNumber', 'projectId', 'departmentId', 'requesterUid', 'requesterName', 'requesterRole', 'payee', 'category', 'description', 'amount', 'requestedPaymentDate', 'status', 'revisionCount', 'idempotencyKey', 'memberUids', 'createdAt', 'updatedAt']) &&
+                         incoming().keys().hasOnly(['orgId', 'requestNumber', 'projectId', 'departmentId', 'requesterUid', 'requesterName', 'requesterRole', 'payee', 'category', 'description', 'amount', 'requestedPaymentDate', 'attachmentBase64', 'attachmentName', 'status', 'treasurerComment', 'chairpersonComment', 'reviewedByUid', 'approvedByUid', 'paidByUid', 'paidAccountId', 'paymentProofBase64', 'paymentProofName', 'voucherId', 'expenseTransactionId', 'revisionCount', 'idempotencyKey', 'memberUids', 'createdAt', 'updatedAt']) &&
+                         isValidPaymentRequest(incoming(), orgId) &&
+                         incoming().requesterUid == request.auth.uid &&
+                         incoming().status in ['DRAFT', 'SUBMITTED_TO_TREASURER'] &&
+                         exists(/databases/$(database)/documents/organizations/$(orgId)/projects/$(incoming().projectId)) &&
+                         exists(/databases/$(database)/documents/organizations/$(orgId)/departments/$(incoming().departmentId));
+
+        allow update: if isValidId(requestId) &&
+                         isSignedIn() &&
+                         isValidPaymentRequest(incoming(), orgId) &&
+                         incoming().orgId == existing().orgId &&
+                         incoming().requestNumber == existing().requestNumber &&
+                         incoming().requesterUid == existing().requesterUid &&
+                         incoming().idempotencyKey == existing().idempotencyKey &&
+                         incoming().createdAt == existing().createdAt &&
+                         (
+                           (existing().status != 'PAID' &&
+                            existing().status != 'REJECTED' &&
+                            canTransitionPaymentRequest(orgId)) ||
+                           (isOrgMember(orgId) &&
+                            incoming().diff(existing()).affectedKeys().hasOnly(['memberUids', 'updatedAt']) &&
+                            incoming().status == existing().status &&
+                            incoming().amount == existing().amount)
+                         );
+
+        allow delete: if false;
+      }
+
+      // --- LEDGER TRANSACTIONS (INCOME / EXPENSE / INTERNAL TRANSFER) ---
+      match /transactions/{transactionId} {
+        allow list: if isSignedIn() && request.auth.uid in resource.data.memberUids;
+        allow get: if isValidId(transactionId) && isOrgMember(orgId);
+
+        allow create: if isValidId(transactionId) &&
+                         isBendahara(orgId) &&
+                         incoming().keys().hasAll(['orgId', 'transactionNumber', 'type', 'accountId', 'amount', 'category', 'projectId', 'departmentId', 'description', 'transactionDate', 'createdByUid', 'idempotencyKey', 'confirmed', 'memberUids', 'createdAt', 'updatedAt']) &&
+                         incoming().keys().hasOnly(['orgId', 'transactionNumber', 'type', 'accountId', 'destinationAccountId', 'amount', 'category', 'projectId', 'departmentId', 'description', 'transactionDate', 'attachmentBase64', 'attachmentName', 'linkedRequestId', 'linkedVoucherId', 'createdByUid', 'idempotencyKey', 'confirmed', 'memberUids', 'createdAt', 'updatedAt']) &&
+                         isValidTransaction(incoming(), orgId) &&
+                         incoming().createdByUid == request.auth.uid &&
+                         exists(/databases/$(database)/documents/organizations/$(orgId)/accounts/$(incoming().accountId));
+
+        // Confirmed financial transactions cannot alter amounts/types/accounts; only memberUids sync permitted
+        allow update: if isValidId(transactionId) &&
+                         isOrgMember(orgId) &&
+                         isValidTransaction(incoming(), orgId) &&
+                         incoming().orgId == existing().orgId &&
+                         incoming().amount == existing().amount &&
+                         incoming().type == existing().type &&
+                         incoming().accountId == existing().accountId &&
+                         incoming().idempotencyKey == existing().idempotencyKey &&
+                         incoming().createdAt == existing().createdAt &&
+                         incoming().diff(existing()).affectedKeys().hasOnly(['memberUids', 'updatedAt']);
+
+        allow delete: if false;
+      }
+
+      // --- CASH-OUT VOUCHERS (IMMUTABLE) ---
+      match /vouchers/{voucherId} {
+        allow list: if isSignedIn() && request.auth.uid in resource.data.memberUids;
+        allow get: if isValidId(voucherId) && isOrgMember(orgId);
+
+        allow create: if isValidId(voucherId) &&
+                         isBendahara(orgId) &&
+                         incoming().keys().hasAll(['orgId', 'voucherNumber', 'paymentRequestId', 'requestNumber', 'expenseTransactionId', 'accountId', 'accountName', 'payee', 'amount', 'issuedByUid', 'approvedByUid', 'issuedDate', 'idempotencyKey', 'memberUids', 'createdAt']) &&
+                         incoming().keys().hasOnly(['orgId', 'voucherNumber', 'paymentRequestId', 'requestNumber', 'expenseTransactionId', 'accountId', 'accountName', 'payee', 'amount', 'issuedByUid', 'approvedByUid', 'issuedDate', 'idempotencyKey', 'memberUids', 'createdAt']) &&
+                         isValidVoucher(incoming(), orgId) &&
+                         incoming().issuedByUid == request.auth.uid;
+
+        allow update: if isValidId(voucherId) &&
+                         isOrgMember(orgId) &&
+                         isValidVoucher(incoming(), orgId) &&
+                         incoming().orgId == existing().orgId &&
+                         incoming().createdAt == existing().createdAt &&
+                         incoming().diff(existing()).affectedKeys().hasOnly(['memberUids']);
+
+        allow delete: if false;
+      }
+
+      // --- AUDIT LOGS (APPEND-ONLY) ---
+      match /auditLogs/{logId} {
+        allow list: if isSignedIn() && request.auth.uid in resource.data.memberUids;
+        allow get: if isValidId(logId) && isOrgMember(orgId);
+
+        allow create: if isValidId(logId) &&
+                         isOrgMember(orgId) &&
+                         incoming().keys().hasAll(['orgId', 'actorUid', 'actorName', 'actorRole', 'action', 'entityType', 'entityId', 'previousState', 'newState', 'summary', 'memberUids', 'createdAt']) &&
+                         incoming().keys().hasOnly(['orgId', 'actorUid', 'actorName', 'actorRole', 'action', 'entityType', 'entityId', 'previousState', 'newState', 'summary', 'memberUids', 'createdAt']) &&
+                         isValidAuditLog(incoming(), orgId) &&
+                         incoming().actorUid == request.auth.uid;
+
+        allow update: if isValidId(logId) &&
+                         isOrgMember(orgId) &&
+                         isValidAuditLog(incoming(), orgId) &&
+                         incoming().orgId == existing().orgId &&
+                         incoming().createdAt == existing().createdAt &&
+                         incoming().diff(existing()).affectedKeys().hasOnly(['memberUids']);
+
+        allow delete: if false;
+      }
+
+      // --- NOTIFICATIONS ---
+      match /notifications/{notificationId} {
+        allow list: if isSignedIn() && request.auth.uid in resource.data.memberUids;
+        allow get: if isValidId(notificationId) && isOrgMember(orgId);
+
+        allow create: if isValidId(notificationId) &&
+                         isOrgMember(orgId) &&
+                         incoming().keys().hasAll(['orgId', 'titleId', 'titleEn', 'bodyId', 'bodyEn', 'targetRoles', 'readByUids', 'moduleRoute', 'memberUids', 'createdAt', 'updatedAt']) &&
+                         incoming().keys().hasOnly(['orgId', 'titleId', 'titleEn', 'bodyId', 'bodyEn', 'targetRoles', 'targetUid', 'readByUids', 'relatedEntityId', 'moduleRoute', 'memberUids', 'createdAt', 'updatedAt']) &&
+                         isValidNotification(incoming(), orgId);
+
+        allow update: if isValidId(notificationId) &&
+                         isOrgMember(orgId) &&
+                         isValidNotification(incoming(), orgId) &&
+                         incoming().orgId == existing().orgId &&
+                         incoming().createdAt == existing().createdAt &&
+                         incoming().diff(existing()).affectedKeys().hasOnly(['readByUids', 'memberUids', 'updatedAt']);
+
+        allow delete: if false;
+      }
+    }
+  }
+}

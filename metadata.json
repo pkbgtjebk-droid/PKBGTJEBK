@@ -1,0 +1,6 @@
+{
+  "name": "Kas Organisasi",
+  "description": "Organizational financial management with multi-organization isolation, role-based payment approvals, budgets, ledgers, and IDR reporting.",
+  "requestFramePermissions": [],
+  "majorCapabilities": ["MAJOR_CAPABILITY_SERVER_SIDE_GEMINI_API"]
+}
